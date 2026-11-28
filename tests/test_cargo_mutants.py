@@ -253,6 +253,22 @@ def test_missing_cargo_mutants_is_a_tool_error_with_install_hint(repo, gate_home
     assert "rustup" not in result.error
 
 
+def test_install_hint_names_cargo_found_off_path(repo, gate_home, tmp_path, monkeypatch):
+    cargo_home = tmp_path / "cargo-home"
+    (cargo_home / "bin").mkdir(parents=True)
+    (cargo_home / "bin" / "cargo").write_text("#!/bin/sh\nexit 1\n")
+    (cargo_home / "bin" / "cargo").chmod(0o755)
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CARGO_HOME", str(cargo_home))
+    repo.write("src/lib.rs", LIB)
+
+    result = cargo_mutants.run(str(repo.path), {"src/lib.rs": {2}}, budget=30)
+
+    assert result.error_kind == "missing"
+    assert f"Install: {cargo_home / 'bin' / 'cargo'} install --locked cargo-mutants" in result.error
+
+
 @pytest.mark.parametrize("name", ["cargo", "cargo-mutants"])
 def test_tracked_binary_is_refused(repo, gate_home, tmp_path, monkeypatch, name):
     fake_bin = tmp_path / "fake-bin"

@@ -163,6 +163,39 @@ def test_mangled_names_cover_functions_and_methods():
     assert names == ["x_is_adult", "x_label", "xǁBoxǁdouble"]
 
 
+MATCH_AGE = """def is_adult(age):
+    match age:
+        case int() if age >= 18:
+            return True
+    return False
+"""
+
+
+def test_source_too_new_for_this_python_is_parsed_by_the_projects_python(monkeypatch):
+    # The hook's python3 can be older than the project's syntax (macOS 3.9 vs `match`, 3.12 f-strings).
+    def too_old(source):
+        raise SyntaxError("invalid syntax")
+        yield
+
+    monkeypatch.setattr(mutmut, "_functions", too_old)
+    python = FIXTURE / ".venv" / "bin" / "python"
+    assert mutmut._parsed_functions(MATCH_AGE, python) == [("x_is_adult", 1, 5, True)]
+    with pytest.raises(SyntaxError):
+        mutmut._parsed_functions(MATCH_AGE, None)
+    with pytest.raises(SyntaxError):
+        mutmut._parsed_functions("def broken(:\n", python)
+
+
+def test_project_using_newer_syntax_is_mutated(py):
+    py.write("src/pkg/age.py", MATCH_AGE)
+    py.write("tests/test_age.py", WEAK_TEST)
+
+    result = mutmut.run(str(py.path), {"src/pkg/age.py": {3}}, budget=120)
+
+    assert result.error is None and result.failure is None, (result.error, result.failure)
+    assert result.mutants and {m.line for m in result.mutants} <= {3}
+
+
 def test_module_name_strips_src_prefix_and_init():
     assert mutmut.module_name("src/pkg/age.py") == "pkg.age"
     assert mutmut.module_name("pkg/age.py") == "pkg.age"

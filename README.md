@@ -42,7 +42,7 @@ To let Claude run mutation tests without a permission prompt each time, allow th
 
 The plugin's `bin/` directory is on the Bash tool's `PATH` while the plugin is enabled, so `mutation-gate` works as a bare command, including with the `!` prefix. For local development, load the checkout with `claude --plugin-dir /path/to/mutation-gate`.
 
-Requirements: `python3` 3.11 or later on `PATH`, and git.
+Requirements: `python3` 3.8 or later on `PATH` (the stock macOS 3.9 works), and git. Nothing to `pip install`: on Python older than 3.11 mutation-gate reads TOML with a vendored copy of [tomli](https://github.com/hukkin/tomli) (MIT), the parser `tomllib` was made from. On a `python3` older than 3.8 the hooks stay off and say so once at session start, instead of failing on every tool call. The mutation tools have their own requirements; mutmut, for example, runs in the project's `.venv`. When the project uses syntax newer than `python3` (a `match` statement on macOS's 3.9, f-strings in the 3.12 style), its sources are parsed by that `.venv`'s Python instead.
 
 ## Installing the tools
 

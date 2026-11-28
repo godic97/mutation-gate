@@ -3,6 +3,7 @@
 import ast
 import fnmatch
 import hashlib
+import json
 import os
 import re
 import secrets
@@ -51,8 +52,9 @@ def _span(node):
 
 
 def _mutable(node):
-    decorators = [ast.unparse(d) for d in node.decorator_list]
-    return not decorators or (len(decorators) == 1 and decorators[0] in ALLOWED_DECORATORS)
+    decorators = node.decorator_list
+    return not decorators or (
+        len(decorators) == 1 and isinstance(decorators[0], ast.Name) and decorators[0].id in ALLOWED_DECORATORS)
 
 
 def _functions(source):
@@ -67,8 +69,36 @@ def _functions(source):
                     yield (f"xǁ{node.name}ǁ{item.name}", *_span(item), _mutable(item))
 
 
-def _touched(source, lines):
-    return [(name, lo, hi, ok) for name, lo, hi, ok in _functions(source) if any(lo <= n <= hi for n in lines)]
+PLUGIN_ROOT = str(Path(__file__).resolve().parents[2])
+# Run by the project's Python: _functions on stdin, printed as JSON.
+PARSE_SCRIPT = ("import json, sys; sys.path.insert(0, sys.argv[1]); from mutation_gate.adapters.mutmut import _functions; "
+                "print(json.dumps(list(_functions(sys.stdin.buffer.read().decode('utf-8')))))")
+
+
+def _parsed_functions(source, python):
+    """_functions(source); when this Python is too old for the source's syntax, parsed by the project's Python.
+
+    Hooks run with whatever python3 is first on PATH (3.9 on stock macOS); the project may use `match`
+    or 3.12 f-strings, which its own venv Python, the one mutmut runs with, parses.
+    """
+    try:
+        return list(_functions(source))
+    except SyntaxError as err:
+        if not python or not Path(python).is_file():
+            raise
+        try:
+            proc = subprocess.run([str(python), "-I", "-c", PARSE_SCRIPT, PLUGIN_ROOT], input=source.encode("utf-8"),
+                                  capture_output=True, timeout=60)
+            if proc.returncode != 0:
+                raise err  # the project's Python cannot parse it either
+            return [tuple(f) for f in json.loads(proc.stdout)]
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            raise err from None
+
+
+def _touched(source, lines, python=None):
+    return [(name, lo, hi, ok) for name, lo, hi, ok in _parsed_functions(source, python)
+            if any(lo <= n <= hi for n in lines)]
 
 
 def touched_functions(source, lines):
@@ -204,7 +234,7 @@ def run(repo, changed, budget):
     for rel in sorted(changed):
         try:
             sources[rel] = (repo / rel).read_text().split("\n")
-            funcs = _touched("\n".join(sources[rel]), changed[rel])
+            funcs = _touched("\n".join(sources[rel]), changed[rel], binary.parent / "python")
         except (OSError, SyntaxError) as exc:
             return AdapterResult(failure=f"could not parse {rel}: {exc}")
         module = module_name(rel)
@@ -212,7 +242,7 @@ def run(repo, changed, budget):
             if mutable and module:
                 origin[f"{module}.{name}"] = (rel, lo, hi)
             else:
-                unverified.append(f"changed function mutmut does not mutate (decorated): {rel}:{lo} {name.split('ǁ')[-1].removeprefix('x_')}")
+                unverified.append(f"changed function mutmut does not mutate (decorated): {rel}:{lo} {re.sub('^x_', '', name.split('ǁ')[-1])}")
     patterns = [f"{qualified}__mutmut_*" for qualified in origin]
     if not patterns:
         return AdapterResult(unverified=unverified)

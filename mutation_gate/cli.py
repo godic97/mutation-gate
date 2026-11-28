@@ -9,6 +9,7 @@ import traceback
 from pathlib import Path
 
 from . import diff, gate, manifest, nudge, store, tools, tracker
+from .compat import is_relative_to
 from .model import kill_active
 
 # Mutation tools installed per user rather than per project: (command, extra dirs to look in).
@@ -100,7 +101,7 @@ def _source_files(root, paths):
         listed = []
         for arg in paths:
             target = (Path.cwd() / arg).resolve()
-            if not target.is_relative_to(root):
+            if not is_relative_to(target, root):
                 _usage_error(f"{arg} is outside the repository {root}")
             rel = str(target.relative_to(root)) if target != Path(root) else "."
             out = diff._git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", f":(literal){rel}")
@@ -137,7 +138,7 @@ def _without_adapter(root, paths):
     found = []
     for arg in paths:
         target = (Path.cwd() / arg).resolve()
-        if target.is_file() and target.is_relative_to(root):
+        if target.is_file() and is_relative_to(target, root):
             rel = str(target.relative_to(root))
             if not diff.classify(rel) and not diff.is_test(rel):
                 found.append(rel)

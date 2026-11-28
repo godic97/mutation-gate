@@ -2,6 +2,19 @@
 import os
 import sys
 
+# Keep this check in syntax every Python 3 parses: it runs before the package, which needs 3.8.
+if sys.version_info < (3, 8):
+    found = "Python %s at %s" % (".".join(str(n) for n in sys.version_info[:3]), sys.executable)
+    note = "mutation-gate needs Python 3.8 or later, and `python3` here is " + found + "."
+    if sys.argv[1:2] == ["hook"]:
+        # Hooks stay quiet instead of failing on every tool call; the session start says why once.
+        if sys.argv[2:3] == ["session-start"]:
+            import json
+            sys.stdout.write(json.dumps({"systemMessage": note + " Its hooks are off."}) + "\n")
+        sys.exit(0)
+    sys.stderr.write(note + "\n")
+    sys.exit(2)
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 
 from mutation_gate.cli import main  # noqa: E402

@@ -9,10 +9,10 @@ import signal
 import subprocess
 import threading
 import time
-import tomllib
 from pathlib import Path
 
 from .. import diff, model, store, tools
+from ..compat import tomllib
 from ..model import DETECTED, UNDETECTED, AdapterResult, Mutant, number_occurrences, run_tree, tail, to_ranges
 
 INSTALL = "cargo install --locked cargo-mutants"
@@ -77,7 +77,7 @@ def _toolchain(repo, deadline):
     # Run the binary itself, not `cargo mutants`: a repo's .cargo/config.toml alias could take that name.
     binary = tools.find("cargo-mutants", [os.path.dirname(cargo), *_cargo_dirs()])
     on_path = shutil.which("cargo") is not None
-    hint = f"Install: {INSTALL if on_path else cargo + ' ' + INSTALL.removeprefix('cargo ')}"
+    hint = f"Install: {INSTALL if on_path else cargo + ' ' + INSTALL[len('cargo '):]}"
     if binary is None:
         return AdapterResult(error=f"cargo-mutants is not installed. {hint}", error_kind="missing")
     for path in (cargo, binary):
@@ -128,7 +128,7 @@ def _source_lines(text):
     rows = text.split("\n")
     if rows and rows[-1] == "":
         rows.pop()
-    return [r.removesuffix("\r") for r in rows]
+    return [r[:-1] if r.endswith("\r") else r for r in rows]
 
 
 def _diff(files):
