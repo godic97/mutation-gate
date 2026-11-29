@@ -1,0 +1,59 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    # Hook logic and the vendored TOML parser on every supported Python. Without the fixtures
+    # from tests/setup_fixtures.sh, the tests that drive real mutation tools skip.
+    name: Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.8", "3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install pytest
+      - run: python -m pytest -q -rs
+
+  macos-system-python:
+    # Hooks run with the first python3 on PATH; on a stock Mac that is /usr/bin/python3 (3.9).
+    name: macOS /usr/bin/python3
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: /usr/bin/python3 -V
+      - run: /usr/bin/python3 -m pip install --user pytest
+      - run: /usr/bin/python3 -m pytest -q -rs
+
+  stryker-and-mutmut:
+    # The JavaScript and Python adapters against the real tools (Stryker, mutmut).
+    name: Stryker and mutmut
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: astral-sh/setup-uv@v10
+      - name: fixtures
+        run: |
+          (cd tests/fixtures/js-mini && npm install --silent --no-audit --no-fund)
+          (cd tests/fixtures/js-jest-mini && npm install --silent --no-audit --no-fund)
+          uv venv -q tests/fixtures/py-mini/.venv
+          uv pip install -q --python tests/fixtures/py-mini/.venv/bin/python -r tests/fixtures/py-mini/requirements.txt
+      - run: python -m pip install pytest
+      - run: python -m pytest -q -rs tests/test_stryker.py tests/test_mutmut.py tests/test_cli.py tests/test_python_versions.py
