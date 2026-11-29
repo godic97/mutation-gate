@@ -56,9 +56,20 @@ def fake_tool(directory, name):
     return path
 
 
-def without_tools_on_path(monkeypatch, *names):
-    dirs = os.environ.get("PATH", "").split(os.pathsep)
-    keep = [d for d in dirs if not any(os.path.exists(os.path.join(d, n)) for n in names)]
+def without_tools_on_path(monkeypatch, tmp_path, *names):
+    """PATH without `names`. A directory that holds one of them is replaced by links to its other
+    programs, so git and the rest stay reachable (on Linux runners dotnet sits in /usr/bin)."""
+    keep = []
+    for n, d in enumerate(os.environ.get("PATH", "").split(os.pathsep)):
+        if not any(os.path.exists(os.path.join(d, name)) for name in names):
+            keep.append(d)
+            continue
+        shadow = tmp_path / f"path-without-{n}"
+        shadow.mkdir()
+        for entry in os.listdir(d):
+            if entry not in names:
+                (shadow / entry).symlink_to(os.path.join(d, entry))
+        keep.append(str(shadow))
     monkeypatch.setenv("PATH", os.pathsep.join(keep))
 
 
@@ -134,7 +145,7 @@ def test_existing_disable_comment_is_counted_as_ignored(shop):
 
 
 def test_missing_dotnet_stryker_is_a_tool_error_with_install_hint(shop, monkeypatch, tmp_path):
-    without_tools_on_path(monkeypatch, "dotnet-stryker")
+    without_tools_on_path(monkeypatch, tmp_path, "dotnet-stryker")
     monkeypatch.setattr(stryker_net, "TOOL_DIRS", [str(tmp_path / "no-tools")])
 
     result = stryker_net.run(str(shop.path), {"Shop/Age.cs": {5}}, budget=60)
@@ -145,7 +156,7 @@ def test_missing_dotnet_stryker_is_a_tool_error_with_install_hint(shop, monkeypa
 
 
 def test_missing_sdk_hint_names_the_install_script_and_channel(shop, monkeypatch, tmp_path):
-    without_tools_on_path(monkeypatch, "dotnet", "dotnet-stryker")
+    without_tools_on_path(monkeypatch, tmp_path, "dotnet", "dotnet-stryker")
     monkeypatch.setattr(stryker_net, "DOTNET_DIRS", [str(tmp_path / "no-dotnet")])
 
     result = stryker_net.run(str(shop.path), {"Shop/Age.cs": {5}}, budget=60)

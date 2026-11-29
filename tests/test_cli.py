@@ -4,9 +4,15 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from mutation_gate import store
 
 CLI = Path(__file__).resolve().parent.parent / "bin" / "mutation-gate"
+PY_FIXTURE = Path(__file__).parent / "fixtures" / "py-mini" / ".venv"
+# Tests that run mutmut or pytest in the fixture's venv, which tests/setup_fixtures.sh creates.
+needs_py_fixture = pytest.mark.skipif(not (PY_FIXTURE / "bin" / "mutmut").exists(),
+                                      reason="run tests/setup_fixtures.sh first")
 
 
 def cli(*args, cwd, stdin=None, env=None):
@@ -61,6 +67,7 @@ def test_hook_crash_is_reported_to_user_not_swallowed(repo, gate_home):
     assert "mutation-gate internal error" in json.loads(out.stdout)["systemMessage"]
 
 
+@needs_py_fixture
 def test_stop_hook_end_to_end_reports_weak_python_test(repo, gate_home):
     fixture = Path(__file__).parent / "fixtures" / "py-mini" / ".venv"
     repo.write("pyproject.toml", '[project]\nname = "p"\nversion = "0"\n\n[tool.pytest.ini_options]\npythonpath = ["src"]\n')
@@ -143,6 +150,7 @@ WEAK = "from pkg.age import is_adult\n\ndef test_runs():\n    is_adult(30)\n"
 STRONG = "from pkg.age import is_adult\n\ndef test_edge():\n    assert is_adult(17) is False\n    assert is_adult(18) is True\n"
 
 
+@needs_py_fixture
 def test_test_command_reports_survivors_and_fails(repo, gate_home):
     _py_project(repo, WEAK)
 
@@ -152,6 +160,7 @@ def test_test_command_reports_survivors_and_fails(repo, gate_home):
     assert "FAIL" in out.stdout and "src/pkg/age.py:2" in out.stdout
 
 
+@needs_py_fixture
 def test_test_command_passes_strong_tests(repo, gate_home):
     _py_project(repo, STRONG)
 
@@ -161,6 +170,7 @@ def test_test_command_passes_strong_tests(repo, gate_home):
     assert "PASS" in out.stdout and "100.0%" in out.stdout
 
 
+@needs_py_fixture
 def test_test_command_without_paths_uses_uncommitted_source_changes(repo, gate_home):
     _py_project(repo, WEAK)
     repo.write("src/pkg/age.py", "def is_adult(age):\n    return age > 17\n")
@@ -179,6 +189,7 @@ def test_test_command_with_nothing_to_test_says_so(repo, gate_home):
     assert out.returncode == 2 and "No source files" in out.stdout
 
 
+@needs_py_fixture
 def test_test_command_result_shows_in_last(repo, gate_home):
     _py_project(repo, WEAK)
     cli("test", "src/pkg/age.py", cwd=repo.path)
@@ -202,6 +213,7 @@ def test_hooks_json_wires_every_event():
         assert command.startswith('python3 -I "${CLAUDE_PLUGIN_ROOT}/bin/mutation-gate" hook ')
 
 
+@needs_py_fixture
 def test_mutate_command_reports_llm_mutants(repo, gate_home, tmp_path):
     _py_project(repo, WEAK)
     spec = tmp_path / "m.json"
@@ -215,6 +227,7 @@ def test_mutate_command_reports_llm_mutants(repo, gate_home, tmp_path):
     assert "src/pkg/age.py:2" in out.stdout and "is_adult(18) -> False" in out.stdout
 
 
+@needs_py_fixture
 def test_verify_command_exit_codes(repo, gate_home, tmp_path):
     _py_project(repo, STRONG)
     spec = tmp_path / "v.json"
